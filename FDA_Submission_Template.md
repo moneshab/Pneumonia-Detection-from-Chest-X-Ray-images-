@@ -9,15 +9,15 @@
 
 ### 1. General Information
  
-**Intended Use Statement:** 
+#### **Intended Use Statement:** 
 
 The algorithm is intended to assist radiologists by classifying frontal chest X-ray images as either Pneumonia or No Pneumonia using a thresholded convolutional neural network prediction.
 
-**Indications for Use:** 
+#### **Indications for Use:** 
 
 This algorithm is indicated for use on adult frontal chest radiographs acquired in the asterior-posterior (AP) or posterior-anterior (PA) view. It is intended to function as a computer-aided detection (CAD) tool that provides a binary prediction of pneumonia to assist radiologists during image interpretation. Before inference, DICOM metadata are validated to ensure that the study corresponds to chest radiograph acquired in a AP or PA view-position.Pointing back to the EDA, the device is indicated for the adult population, with a mean patient age of approximately 47 years in the training dataset. The dataset also contained both PA and AP radiographs, with approximately 60% PA and 40% AP images. It is indicated for use in a non-emergency interpretation or screening workflow where a radiologist makes the final determination.
 
-**Device Limitations:**
+#### **Device Limitations:**
 
 The limitations below describe situations where the algorithm is expected to perform poorly or cannot operate safely:
  - Performance may decrease in the presence of multiple co-existing thoracic diseases such as infiltration, pleural effusion, and pulmonary nodules. These abnormalities can resemble pneumonia on chest radiographs. This was supported by the EDA, where pneumonia most frequently co-occurred with Infiltration (about 42% of pneumonia images), followed by Edema, Effusion, and Atelectasis. The pixel intensity analysis also showed considerable overlap between No Finding, Pneumonia, and Infiltration. These are therefore the cases where the algorithm is most likely to fail.
@@ -53,9 +53,11 @@ Three checks are performed:
 If any of the above checks fail, the images are rejected. Only images that pass all of these checks are passed on for preprocessing and prediction.
 
 **Preprocessing Steps:**
+
 Once an image passes the DICOM checks, the raw pixel array is extracted from the DICOM. The image is resized to 224 × 224 to match the model's input size. Because the model is built on VGG16, which expects a 3-channel input, the single-channel grayscale X-ray is stacked into three identical channels. A batch dimension is then added, and the image is passed through VGG16's `preprocess_input` function so that the pixel values match the scale the pretrained network expects. This same VGG16 preprocessing was used during training, so the inference path and the training path are consistent.
 
 **CNN Architecture:**
+
 The classifier uses transfer learning built on a pretrained VGG16 network. The original VGG16 classification layers were removed (`include_top=False`) and all of the convolutional layers were frozen so that VGG16 acts purely as a feature extractor. A custom classification head was then added. It consists of a Global Average Pooling layer, a Dense layer with 256 ReLU neurons, a Dropout layer (0.5), and a final sigmoid output layer.
 Global Average Pooling was chosen instead of flattening in order to reduce the number of trainable parameters and lower the risk of overfitting, which is especially important given how small the balanced training set is.
 
@@ -70,24 +72,44 @@ The sigmoid output produces a probability between 0 and 1. A fixed operating thr
 * Layers of pre-existing architecture that were frozen: all VGG16 convolutional layers (used as a frozen feature extractor)
 * Layers of pre-existing architecture that were fine-tuned: none of the VGG16 layers were fine-tuned
 * Layers added to pre-existing architecture: Global Average Pooling → Dense(256, ReLU) → Dropout(0.5) -→ Dense(1, Sigmoid)
-The model was trained with binary cross-entropy loss, which is appropriate for binary classification. Training was monitored using validation loss and validation AUC, with `ModelCheckpoint` saving the best weights and `EarlyStopping` (patience 5, restoring best weights) stopping training once validation AUC stopped improving.
-Two strategies were compared for the class imbalance: class weighting and balanced downsampling. Class weighting improved recall for pneumonia but produced unstable training and more false positives, while balanced downsampling gave more stable training and a better balance between precision and recall, so balanced downsampling was selected for the final model.
 
-<< Insert algorithm training performance visualization >> 
+The model was trained with binary cross-entropy loss, which is appropriate for binary classification. Training was monitored using validation loss and validation AUC, with `ModelCheckpoint` saving the best weights and `EarlyStopping` (patience 5, restoring best weights) stopping training once validation AUC stopped improving.
+
+Two strategies were compared for the class imbalance: 
+1. Class weighting: improved recall for pneumonia but produced unstable training and more false positives
+2. Balanced downsampling.: gave more stable training and a better balance between precision and recall
+
+Based on these observations, balanced downsampling was selected for the final model.
 
 **Algorithm training performance:**
 
-The training loss decreased steadily and plateaued at around 0.65, indicating the model learned what it could from the small balanced training set. The validation loss was unstable across epochs, dipping early and then spiking, which reflecta both the small balanced training set (2,308 images) and the use of a subset of validation batches each epoch. The per-epoch validation AUC peaked at approximately 0.85 on those subsampled steps, and that checkpoint was restored by early stopping. When evaluated across the complete validation dataset, the restored model achieved a ROC AUC of 0.654, shown below.
+<img width="445" height="340" alt="image" src="https://github.com/user-attachments/assets/4a256f3a-87f5-4a26-af23-2baeeddc5292" />
 
-<< Insert P-R curve >>
+The training loss decreased steadily and plateaued at around 0.65, indicating the model learned what it could from the small balanced training set. The validation loss was unstable across epochs, dipping early and then spiking, which reflects both the small balanced training set (2,308 images) and the use of a subset of validation batches each epoch. The per-epoch validation AUC peaked at approximately 0.85 on those subsampled steps, and that checkpoint was restored by early stopping. When evaluated across the complete validation dataset, the restored model achieved a ROC AUC of 0.654, shown below.
+
+**Per-epoch validation AUC:**
+
+<img width="456" height="348" alt="image" src="https://github.com/user-attachments/assets/60a31ac4-e172-4799-bcb6-33163723ee0e" />
+
+**ROC AUC of complete validation dataset:**
+
+<img width="460" height="355" alt="image" src="https://github.com/user-attachments/assets/c5e77483-4c3e-431e-b829-21bc37902ea5" />
+
 
 **P-R curve:**
+
+<img width="447" height="350" alt="image" src="https://github.com/user-attachments/assets/e1a3c691-71c2-48ed-acc3-95cfcc19df66" />
+
 
 **Final Threshold and Explanation:**
 
 Rather than using the default classification threshold of 0.5, the threshold was selected by sweeping all thresholds on the validation set and choosing the value that maximized the F1-score, since F1 balances precision and recall and is more meaningful than accuracy on such an imbalanced problem. The F1-versus-threshold curve below was used for this selection.
 
-The optimal threshold was **0.807**. At this threshold the model achieved an F1 of approximately **0.05**, with precision around **0.035** and recall around **0.09** on the imbalanced validation set. The corresponding validation set confusion matrix had 25 true positives, 681 false positives, 252 false negatives, and 21,430 true negatives. The values are modest, which is consistent with the difficulty of detecting a finding that appears in only about **1.2%** of validation images and is heavily overlapping with other features. These results reinforce that the device is best used as a radiologist-assist tool rather than a standalone diagnostic system. Additional model development and validation using a stronger FDA validation dataset with stronger ground truth (Section 6) would be required before clinical deployment.
+<img width="461" height="353" alt="image" src="https://github.com/user-attachments/assets/363761c9-c9e4-4d85-94e6-f526fda8309a" />
+
+The optimal threshold was **0.807**. At this threshold the model achieved an F1 of approximately **0.05**, with precision around **0.035** and recall around **0.09** on the imbalanced validation set. The corresponding validation set confusion matrix had 25 true positives, 681 false positives, 252 false negatives, and 21,430 true negatives. The values are modest, which is consistent with the difficulty of detecting a finding that appears in only about **1.2%** of validation images and is heavily overlapping with other features. These results reinforce that the device is best used as a radiologist-assist tool rather than a standalone diagnostic system. Additional model development and validation using a stronger FDA validation dataset with stronger ground truth would be required before clinical deployment.
+
+
 
 ### 4. Databases
 (For the below, include visualizations as they are useful and relevant)
