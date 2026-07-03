@@ -15,7 +15,7 @@ The algorithm is intended to assist radiologists by classifying frontal chest X-
 
 #### **Indications for Use:** 
 
-This algorithm is indicated for use on adult frontal chest radiographs acquired in the asterior-posterior (AP) or posterior-anterior (PA) view. It is intended to function as a computer-aided detection (CAD) tool that provides a binary prediction of pneumonia to assist radiologists during image interpretation. Before inference, DICOM metadata are validated to ensure that the study corresponds to chest radiograph acquired in a AP or PA view-position.Pointing back to the EDA, the device is indicated for the adult population, with a mean patient age of approximately 47 years in the training dataset. The dataset also contained both PA and AP radiographs, with approximately 60% PA and 40% AP images. It is indicated for use in a non-emergency interpretation or screening workflow where a radiologist makes the final determination.
+This algorithm is indicated for use on adult frontal chest radiographs acquired in the anterior-posterior (AP) or posterior-anterior (PA) view. It is intended to function as a computer-aided detection (CAD) tool that provides a binary prediction of pneumonia to assist radiologists during image interpretation. Before inference, DICOM metadata are validated to ensure that the study corresponds to chest radiograph acquired in a AP or PA view-position.Pointing back to the EDA, the device is indicated for the adult population, with a mean patient age of approximately 47 years in the training dataset. The dataset also contained both PA and AP radiographs, with approximately 60% PA and 40% AP images. It is indicated for use in a non-emergency interpretation or screening workflow where a radiologist makes the final determination.
 
 #### **Device Limitations:**
 
@@ -41,7 +41,10 @@ Because the device is positioned as an assistive CAD tool, the radiologist provi
 
 ### 2. Algorithm Design and Function
 
-<< Insert Algorithm Flowchart >>
+**Algorithmic Flow Chart:**
+
+<img width="400" height="1200" alt="✏️ In progress" src="https://github.com/user-attachments/assets/a358b1f1-fc07-481e-b07b-0149eccba3dd" />
+
 
 **DICOM Checking Steps:**
 
@@ -112,17 +115,40 @@ The optimal threshold was **0.807**. At this threshold the model achieved an F1 
 
 
 ### 4. Databases
-(For the below, include visualizations as they are useful and relevant)
 
-The full NIH ChestX-ray14 dataset contains 112,120 frontal-view chest X-ray images from 30,805 unique patients, labeled for 14 thoracic findings plus "No Finding". The data was split at the patient level rather than the image level to prevent data leakage. EDA showed that many patients contributed multiple radiographs. If images from the same patient appeared in both datasets, the model could learn patient-specific features rather than pneumonia-related features which would produce overly optimistic results. The split was stratified on both pneumonia status and view position so that the two sets keep similar distributions. Stratifying on view was important because the EDA showed view position is a potential confounder. A larger share of pneumonia cases were acquired AP (about 56%) than non-pneumonia cases (about 40%), likely because sicker patients are imaged with portable AP equipment.
+The algorithm was developed using the NIH ChestX-ray14 dataset. It contains 112,120 frontal chest X-ray images from 30,805 patients, labeled for 14 thoracic findings plus a "No Finding" label. Exploratory data analysis was performed on the full dataset before any modelling decisions were made. The key findings that shaped the training and validation sets are summarised below, and the complete analysis is available in the EDA notebook.
+
+The data was split at the patient level rather than the image level to prevent data leakage. EDA showed that many patients contributed multiple radiographs. If images from the same patient appeared in both sets, the model could learn patient-specific features rather than pneumonia-related features, which would produce overly optimistic results. The split was also stratified on both pneumonia status and view position so the two sets keep similar distributions. Stratifying on view was important because view position is a potential confounder. A larger share of pneumonia cases were acquired in the AP view (about 56%) than non-pneumonia cases (about 40%), likely because sicker patients are imaged with portable AP equipment. To stop the model from treating AP view as a shortcut for pneumonia, view position was used to stratify the split but was not given to the model as an input.
+
+**Disease Frequency Distribution:**
+
+<img width="475" height="263" alt="image" src="https://github.com/user-attachments/assets/b9ff18b4-bf39-4ffa-9f7d-042ea1e7c87e" />
+
+The other major finding was a severe class imbalance. Pneumonia represented only 1.28% of all images (1,431 of 112,120), while "No Finding" accounted for 53.84%. This imbalance drove two decisions. First, accuracy was rejected as an evaluation metric, because a model can score high simply by predicting "No Pneumonia" for every image. Precision, recall, and F1 were used instead. Second, the training set was balanced by downsampling the majority class so the model had enough pneumonia examples to learn from.
+
+
+|<img width="422" height="254" alt="image" src="https://github.com/user-attachments/assets/3fabcf85-ed3a-425f-8989-e99a08c47588" />|<img width="449" height="260" alt="image" src="https://github.com/user-attachments/assets/db2b773e-bceb-47ff-8e30-70ddacee48d3" />|
+|||
+|||
+
+The demographic analysis supported the intended use and confirmed the data was reasonably balanced. The dataset is made up almost entirely of adults, with a mean age of about 47 years, so the device is indicated for adults rather than pediatric patients. Males made up 56.49% of images and females 43.51%, so both sexes are well represented. PA views accounted for 60.03% of images and AP views for 39.97%, so both view positions are well represented as well.
+
+【INSERT FIGURE (optional): "Pixel Intensity Distribution Across Sampled Images" : eda_figs/13_pixel_intensity_sampled.png】
+
+A pixel-level analysis compared intensity distributions across No Finding, Pneumonia, and Infiltration images. The distributions overlapped heavily, and no intensity range uniquely identified any one diagnosis. This showed that pneumonia cannot be separated by pixel intensity alone. The model instead needs to learn spatial features such as the pattern and location of lung opacities, which supports the use of a convolutional neural network.
+
 
 **Description of Training Dataset:** 
 
 An 80/20 patient-level split was used. Because pneumonia is only ~1.28% of images, training directly on this distribution made the model collapse toward predicting "No Pneumonia". To fix this, the majority class in the training group was randomly downsampled to match the number of pneumonia cases, producing a balanced training set of **2,308 images (1,154 pneumonia and 1,154 non-pneumonia, a 50/50 split)**. Balancing only the training set gives the model an equal number of cases in each class to learn from. The training set covers adult patients of both sexes and both PA and AP views, with the view distribution preserved by stratification (about 60% PA / 40% AP).
 
+An 80/20 patient-level split was created from the full dataset. It was stratified on both pneumonia status and view position so the two sets kept comparable distributions. Because pneumonia is only about 1.28% of images, training on the natural distribution caused the model to predict "No Pneumonia" almost every time. To fix this, the majority class in the training group was randomly downsampled to match the number of pneumonia cases. This produced a balanced training set of 2,308 images, made up of 1,154 pneumonia and 1,154 non-pneumonia images. The set contains adult patients of both sexes across both PA and AP views, with about 60% PA and 40% AP.
+
 **Description of Validation Dataset:** 
 
 The validation set was deliberately **left at its natural prevalence** rather than balanced, so that performance is measured on a distribution that looks like the real world. It contains **22,388 images, of which about 1.24% (277 images) are pneumonia-positive**. The view distribution was preserved through stratification (about 60% PA / 40% AP), matching the training distribution. Keeping the validation set imbalanced is why accuracy looks high (~96%) while F1, precision, and recall are low which is why those imbalance-aware metrics, not accuracy, were used to judge the model.
+
+The validation set was left at its natural prevalence rather than balanced, so performance would reflect the real world. It contains 22,388 images, of which about 1.24% (277 images) are pneumonia-positive. The view distribution was kept at roughly 60% PA and 40% AP to match the training set. Because the validation set is imbalanced, accuracy looks high at about 96% while precision, recall, and F1 are low. That is why those imbalance-aware metrics were used to judge the model rather than accuracy.
 
 ### 5. Ground Truth
 It is important to distinguish two different ground truths used at two different stages.
